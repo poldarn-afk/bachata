@@ -1,4 +1,5 @@
 import { setupMusic } from './music.js';
+import { setupHistory } from './history.js';
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
@@ -27,6 +28,7 @@ const today = () => { const d = new Date(Date.now() - 4 * 36e5); return `${d.get
 let drills = load('drills', STARTER);
 let day = load('day', null);
 let editing = false;
+let practices = load('history', []);           // every finished practice, oldest first: { id, day, at, drills: [{ name, from }] }
 
 const isDone = id => day.done.includes(id);
 const current = () => drills.find(d => d.id === day.now);
@@ -34,9 +36,30 @@ const nextOpen = (after = -1) => [...drills.slice(after + 1), ...drills.slice(0,
 
 function newDay() {
   if (day?.date === today()) return;
-  day = { date: today(), done: [], now: drills[0]?.id ?? null, timer: null };
+  day = { date: today(), done: [], now: drills[0]?.id ?? null, timer: null, saved: null };
 }
 function save() { store('drills', drills); store('day', day); }
+
+/* ---------- history: one entry each time the whole list is finished ---------- */
+// day.saved is the entry for the round in progress, so finishing the same round twice never counts double.
+
+function record(at = Date.now()) {
+  if (!drills.length || !drills.every(d => isDone(d.id))) return;
+  const done = drills.map(({ name, from }) => ({ name, from }));
+  const entry = practices.find(h => h.id === day.saved);
+  if (entry) entry.drills = done;
+  else if (!day.saved) {
+    day.saved = 'h' + Date.now().toString(36);
+    practices.push({ id: day.saved, day: day.date, at, drills: done });
+    navigator.storage?.persist?.().catch(() => {});   // ask the phone to keep this safe
+  } else return;                                       // removed by hand: leave it removed
+  store('history', practices);
+}
+function forget(id) {
+  practices = practices.filter(h => h.id !== id);
+  store('history', practices);
+  render();
+}
 
 /* ---------- timer: remembers the end time, so it stays right if the phone switches apps ---------- */
 // day.timer: null (not started) | { left: ms } (paused) | { ends: timestamp } (running)
@@ -99,11 +122,12 @@ function choose(id) { day.now = id; day.timer = null; rang = false; }
 function finish(id) {
   if (!isDone(id)) day.done.push(id);
   if (id === day.now) choose(nextOpen(drills.findIndex(d => d.id === id))?.id ?? null);
+  record();
 }
 
 $('go').onclick = () => {
   wakeAudio();
-  if (!current()) { day.done = []; choose(drills[0]?.id ?? null); }      // start the list again
+  if (!current()) { day.done = []; day.saved = null; choose(drills[0]?.id ?? null); }      // start the list again
   else if (running()) day.timer = { left: left() };                      // pause
   else { day.timer = { ends: Date.now() + (timeUp() ? full() : left()) }; rang = false; }
   render();
@@ -122,6 +146,17 @@ const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (c
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const minutes = sec => sec % 60 ? fmt(sec) + ' min' : sec / 60 + ' min';
 
+// The string of lights: one bulb for each drill, lit when it is done.
+function garland() {
+  const W = 340, swags = 3, hang = x => { const u = (x / W * swags) % 1; return 2 + 9 * 4 * u * (1 - u); };
+  const wire = Array.from({ length: 121 }, (_, i) => `${i ? 'L' : 'M'}${(i / 120 * W).toFixed(1)} ${hang(i / 120 * W).toFixed(1)}`).join('');
+  const r = Math.min(4.8, W / drills.length / 3);
+  $('garland').innerHTML = `<radialGradient id="halo"><stop offset=".2" stop-color="#ffcd78" stop-opacity=".75"/><stop offset="1" stop-color="#ffcd78" stop-opacity="0"/></radialGradient><path d="${wire}"/>` + drills.map((d, i) => {
+    const x = (i + .5) / drills.length * W, y = hang(x) + 3 + r;
+    return `<g class="${isDone(d.id) ? 'lit' : d.id === day.now ? 'next' : ''}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle class="halo" r="${r * 3.4}"/><path d="M0 ${-r - 3}V${-r}"/><circle class="bulb" r="${r}"/></g>`;
+  }).join('');
+}
+
 function render() {
   const now = current(), count = drills.filter(d => isDone(d.id)).length;
   root.classList.toggle('running', running());
@@ -130,12 +165,13 @@ function render() {
   root.classList.toggle('editing', editing);
 
   $('name').textContent = now ? now.name : drills.length ? 'All done' : 'No drills yet';
-  $('from').textContent = now ? now.from : drills.length ? `${drills.length} ${drills.length === 1 ? 'drill' : 'drills'}. The list clears for tomorrow.` : 'Add your first one below.';
+  $('from').textContent = now ? now.from : drills.length ? `${drills.length} ${drills.length === 1 ? 'drill' : 'drills'}${practices.some(h => h.id === day.saved) ? ', saved to your history' : ''}.` : 'Add your first one below.';
   $('go').textContent = !now ? 'Start again' : running() ? 'Pause' : timeUp() ? 'Again' : day.timer ? 'Resume' : 'Start';
   $('go').hidden = !drills.length;
+  $('seehistory').hidden = !!now || !drills.length;
   $('reset').hidden = !day.timer || running() || timeUp();
 
-  $('ticks').replaceChildren(...drills.map(d => el('li', isDone(d.id) ? 'is-done' : '')));
+  garland();
   $('listhead').textContent = `${count} of ${drills.length} done`;
   $('edit').textContent = editing ? 'Finish editing' : 'Edit';
   $('edit').setAttribute('aria-pressed', editing);
@@ -147,7 +183,11 @@ function render() {
     check.setAttribute('aria-checked', isDone(d.id));
     check.setAttribute('aria-label', `${d.name} done`);
     check.onclick = () => {
-      if (isDone(d.id)) { day.done = day.done.filter(x => x !== d.id); if (!current()) choose(d.id); }
+      if (isDone(d.id)) {                      // ticked by mistake, so the practice wasn't finished after all
+        if (!current() && day.saved) { forget(day.saved); day.saved = null; }
+        day.done = day.done.filter(x => x !== d.id);
+        if (!current()) choose(d.id);
+      }
       else finish(d.id);
       render();
     };
@@ -206,6 +246,7 @@ $('del').onclick = () => {
   drills.splice(i, 1);
   day.done = day.done.filter(x => x !== form.id);
   if (day.now === form.id) choose(nextOpen(i - 1)?.id ?? null);
+  record();
   $('drillsheet').close(); render();
 };
 $('add').onclick = () => openDrill();
@@ -266,7 +307,9 @@ document.addEventListener('visibilitychange', () => {
 });
 history.scrollRestoration = 'manual'; // always open on the current drill
 newDay();
+if (!day.saved) record(null);                 // a list finished before history existed: the day is known, the time isn't
 showPhoto();
 render();
+setupHistory({ $, el, today, entries: () => practices, forget });
 setupMusic({ $, el, load, store });
-if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});

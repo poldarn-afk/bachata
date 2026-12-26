@@ -5,7 +5,7 @@
 <title>Bachata</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="A daily bachata practice list with a timer and music.">
-<meta name="theme-color" content="#2b0a13">
+<meta name="theme-color" content="#101b2c">
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -20,9 +20,21 @@
 
 <div class="scene" id="scene" aria-hidden="true">
   <div class="stage">
-    <div class="sun"></div>
-    <div class="sun lit"></div>
-    <img class="couple" src="img/couple.png" alt="" width="1000" height="1250">
+    <img src="img/dancers.webp" alt="" width="864" height="1152">
+    <div class="glows">
+      <i style="left:53.1%;top:13.7%;width:28.9%"></i>
+      <i style="left:78.1%;top:17.6%;width:27.8%"></i>
+      <i style="left:78.0%;top:26.3%;width:19.7%"></i>
+      <i style="left:24.8%;top:26.6%;width:23.1%"></i>
+      <i style="left:95.3%;top:33.3%;width:19.7%"></i>
+      <i style="left:13.3%;top:1.5%;width:17.4%"></i>
+      <i style="left:23.4%;top:5.5%;width:17.4%"></i>
+      <i style="left:33.9%;top:8.8%;width:16.2%"></i>
+      <i style="left:46.5%;top:12.0%;width:15.0%"></i>
+      <i style="left:65.2%;top:9.5%;width:16.2%"></i>
+      <i style="left:76.6%;top:5.7%;width:17.4%"></i>
+      <i style="left:87.3%;top:1.3%;width:17.4%"></i>
+    </div>
   </div>
   <div class="photo"></div>
   <div class="fade"></div>
@@ -30,7 +42,6 @@
 
 <main>
   <section class="now" id="now" aria-label="Current drill">
-    <ol class="ticks" id="ticks" aria-hidden="true"></ol>
     <div class="clockline">
       <p class="clock" id="clock" role="timer"></p>
       <button class="quiet" id="reset" hidden>Reset</button>
@@ -40,13 +51,16 @@
     <div class="controls">
       <button class="go" id="go">Start</button>
       <button class="done" id="done">Done</button>
+      <button class="done" data-history id="seehistory" hidden>History</button>
     </div>
     <p class="sr" id="say" aria-live="polite"></p>
   </section>
 
   <section class="list" aria-labelledby="listhead">
+    <svg class="garland" id="garland" viewBox="0 0 340 28" aria-hidden="true"></svg>
     <header>
       <h2 id="listhead"></h2>
+      <button class="quiet" data-history>History</button>
       <button class="quiet" id="edit" aria-pressed="false">Edit</button>
     </header>
     <ol id="drills"></ol>
@@ -54,7 +68,7 @@
     <div class="backdrop-pick">
       <label class="quiet" for="photo">Use my own background photo</label>
       <input type="file" id="photo" accept="image/*" class="sr">
-      <button class="quiet" id="nophoto" hidden>Go back to the drawing</button>
+      <button class="quiet" id="nophoto" hidden>Go back to the first picture</button>
     </div>
   </section>
 </main>
@@ -91,6 +105,22 @@
       <button type="button" class="done" data-close>Cancel</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="historysheet" aria-labelledby="historytitle">
+  <div class="sheethead">
+    <h2 id="historytitle">History</h2>
+    <button class="quiet" data-close>Close</button>
+  </div>
+  <div class="month">
+    <button id="earlier" aria-label="Earlier month"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h3 id="monthname" aria-live="polite"></h3>
+    <button id="later" aria-label="Later month"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+  <div class="days" id="weekdays" aria-hidden="true"></div>
+  <ol class="days" id="days"></ol>
+  <p class="count" id="monthcount"></p>
+  <ul id="practices"></ul>
 </dialog>
 
 <dialog id="musicsheet" aria-labelledby="musictitle">

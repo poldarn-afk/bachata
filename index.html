@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bachata</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A daily bachata practice list with a timer and music.">
+<meta name="theme-color" content="#2b0a13">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bachata">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="icon" type="image/png" href="img/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="scene" id="scene" aria-hidden="true">
+  <div class="stage">
+    <div class="sun"></div>
+    <div class="sun lit"></div>
+    <img class="couple" src="img/couple.png" alt="" width="1000" height="1250">
+  </div>
+  <div class="photo"></div>
+  <div class="fade"></div>
+</div>
+
+<main>
+  <section class="now" id="now" aria-label="Current drill">
+    <ol class="ticks" id="ticks" aria-hidden="true"></ol>
+    <div class="clockline">
+      <p class="clock" id="clock" role="timer"></p>
+      <button class="quiet" id="reset" hidden>Reset</button>
+    </div>
+    <h1 id="name"></h1>
+    <p class="from" id="from"></p>
+    <div class="controls">
+      <button class="go" id="go">Start</button>
+      <button class="done" id="done">Done</button>
+    </div>
+    <p class="sr" id="say" aria-live="polite"></p>
+  </section>
+
+  <section class="list" aria-labelledby="listhead">
+    <header>
+      <h2 id="listhead"></h2>
+      <button class="quiet" id="edit" aria-pressed="false">Edit</button>
+    </header>
+    <ol id="drills"></ol>
+    <button class="add" id="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add a drill</button>
+    <div class="backdrop-pick">
+      <label class="quiet" for="photo">Use my own background photo</label>
+      <input type="file" id="photo" accept="image/*" class="sr">
+      <button class="quiet" id="nophoto" hidden>Go back to the drawing</button>
+    </div>
+  </section>
+</main>
+
+<footer class="bar" id="bar" aria-label="Music">
+  <button class="track" id="openmusic">
+    <svg viewBox="0 0 24 24"><path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+    <span><b id="song">Music</b><small id="artist"></small></span>
+  </button>
+  <div class="transport" id="transport" hidden>
+    <button id="toggle" aria-label="Play"><svg viewBox="0 0 24 24" class="solid"><path id="toggleicon" d="M8 5v14l11-7z"/></svg></button>
+    <button id="next" aria-label="Next song"><svg viewBox="0 0 24 24" class="solid"><path d="M5 5v14l10-7zM16 5h3v14h-3z"/></svg></button>
+  </div>
+</footer>
+
+<dialog id="drillsheet" aria-labelledby="drilltitle">
+  <form method="dialog" id="drillform">
+    <h2 id="drilltitle">Add a drill</h2>
+    <label>Name<input id="f-name" required maxlength="60" autocomplete="off" placeholder="Body wave"></label>
+    <label>From<input id="f-from" maxlength="60" autocomplete="off" placeholder="Teacher (optional)"></label>
+    <div class="stepper" role="group" aria-label="Time">
+      <span>Time</span>
+      <button type="button" id="less" aria-label="30 seconds less">−</button>
+      <output id="f-time">2:00</output>
+      <button type="button" id="more" aria-label="30 seconds more">+</button>
+    </div>
+    <div class="manage" id="manage" hidden>
+      <button type="button" class="quiet" id="up">Move up</button>
+      <button type="button" class="quiet" id="down">Move down</button>
+      <button type="button" class="quiet" id="del">Delete</button>
+    </div>
+    <div class="controls">
+      <button type="submit" class="go" value="save" id="save">Add drill</button>
+      <button type="button" class="done" data-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="musicsheet" aria-labelledby="musictitle">
+  <div class="sheethead">
+    <h2 id="musictitle">Music</h2>
+    <button class="quiet" data-close>Close</button>
+  </div>
+  <div class="notice" id="notice" role="status" hidden><p></p><a class="go" hidden>Open Spotify</a></div>
+
+  <form id="searchform" class="oneline" role="search" hidden>
+    <input id="q" type="search" enterkeyhint="search" aria-label="Search songs" placeholder="Search songs" autocomplete="off">
+    <button class="done">Search</button>
+  </form>
+  <ul class="music" id="results"></ul>
+
+  <ul class="music" id="links"></ul>
+  <form id="linkform" class="oneline">
+    <input id="link" inputmode="url" aria-label="Spotify link" placeholder="Paste a Spotify link" autocomplete="off" autocapitalize="off">
+    <button class="done">Add</button>
+  </form>
+  <p class="hint">In Spotify, open a playlist or song, then Share and Copy link.</p>
+
+  <h3 id="listsHead" hidden>Your playlists</h3>
+  <ul class="music" id="playlists"></ul>
+
+  <details id="connect">
+    <summary>Play music without leaving this app</summary>
+    <p>Connect your Spotify account once and you can search, play, pause and skip from here. You need Spotify Premium.</p>
+    <ol>
+      <li>Sign in at <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and choose Create app. Any name works. Tick Web API.</li>
+      <li>Add this as the Redirect URI:
+        <span class="copy"><code id="redirect"></code><button type="button" class="quiet" id="copy">Copy</button></span></li>
+      <li>Save, then copy the app's Client ID and paste it here.</li>
+    </ol>
+    <form id="connectform" class="oneline">
+      <input id="clientid" aria-label="Client ID" placeholder="Client ID" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="done">Connect</button>
+    </form>
+  </details>
+  <button class="quiet" id="disconnect" hidden>Disconnect Spotify</button>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

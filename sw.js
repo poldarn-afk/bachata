@@ -1,6 +1,6 @@
 // Keeps the app working without internet. Always tries for the newest version first.
 const CACHE = 'bachata';
-const FILES = ['./', 'style.css', 'app.js', 'music.js', 'history.js', 'manifest.webmanifest', 'img/dancers.webp', 'img/icon-180.png', 'img/icon-512.png'];
+const FILES = ['./', 'style.css', 'app.js', 'music.js', 'history.js', 'manifest.webmanifest', 'img/dancers.webp', 'img/app-icon-180.png', 'img/app-icon-512.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

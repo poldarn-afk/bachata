@@ -12,9 +12,11 @@ export function setupMusic({ $, el, load, store }) {
   const redirect = location.origin + location.pathname.replace(/index\.html$/, '');
   let auth = load('spotify', null);             // { client, access, refresh, expires }
   let links = load('links', []);                // [{ uri, title, kind }]
-  let playing = null, timer = 0, waitUntil = 0;
+  let playing = null, timer = 0, waitUntil = 0, news = '';   // news: something to tell when the sheet opens
 
   class SpotifyError extends Error { constructor(status, message) { super(message); this.status = status; } }
+
+  const OFF = 'not connected', EXPIRED = 'Your Spotify sign-in has expired. Connect again below.';
 
   /* ---------- sign in ---------- */
 
@@ -31,9 +33,10 @@ export function setupMusic({ $, el, load, store }) {
     });
   }
 
-  async function token(fields) {
+  async function token(fields, was) {
     const r = await fetch(`${ACCOUNTS}/api/token`, { method: 'POST', body: new URLSearchParams(fields) });
     const j = await r.json().catch(() => ({}));
+    if (was && auth !== was) throw new SpotifyError(401, OFF);          // disconnected while waiting
     if (!r.ok) throw new SpotifyError(r.status, j.error || 'token');
     auth = { client: fields.client_id, access: j.access_token, refresh: j.refresh_token || auth?.refresh, expires: Date.now() + (j.expires_in - 60) * 1000 };
     store('spotify', auth);
@@ -56,14 +59,14 @@ export function setupMusic({ $, el, load, store }) {
 
   let refreshing;
   function refresh() {
-    return refreshing ??= token({ client_id: auth.client, grant_type: 'refresh_token', refresh_token: auth.refresh })
-      .catch(e => { if (e.message === 'invalid_grant') { disconnect(); notice('Your Spotify sign-in has expired. Connect again below.'); } throw e; })
+    return refreshing ??= token({ client_id: auth.client, grant_type: 'refresh_token', refresh_token: auth.refresh }, auth)
+      .catch(e => { if (e.message === 'invalid_grant') { disconnect(); news = EXPIRED; if ($('musicsheet').open) notice(news); } throw e; })
       .finally(() => { refreshing = null; });
   }
   function disconnect() { auth = null; playing = null; localStorage.removeItem('spotify'); draw(); }
 
   async function api(path, method = 'GET', body, again = true) {
-    if (!auth) throw new SpotifyError(401, 'not connected');
+    if (!auth) throw new SpotifyError(401, OFF);
     if (Date.now() > auth.expires) await refresh();
     const r = await fetch(API + path, { method, headers: { Authorization: `Bearer ${auth.access}`, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
     if (r.status === 401 && again) { await refresh(); return api(path, method, body, false); }
@@ -81,6 +84,8 @@ export function setupMusic({ $, el, load, store }) {
     429: 'Spotify asked us to slow down. Try again in a moment.',
   };
   function explain(e, uri) {
+    if (e.message === OFF) return;
+    if (e.message === 'invalid_grant') return notice(EXPIRED);
     if (e.status === 404) return notice('Spotify is asleep on this phone. Open it, press play there once, then come back. After that you can control it from here.', uri);
     notice(NOTES[e.status] || (e.status ? `Spotify could not do that: ${e.message}` : 'No connection to Spotify. Check your internet.'));
   }
@@ -102,7 +107,10 @@ export function setupMusic({ $, el, load, store }) {
   }
   async function press(method, path, uri) {
     try { await api(path, method); later(400); }
-    catch (e) { if (!$('musicsheet').open) openSheet(); explain(e, uri); }
+    catch (e) {
+      if (playing && path.endsWith('pause') && e.status !== 404) { playing.on = true; drawBar(); }   // it is still playing
+      openSheet(); explain(e, uri);
+    }
   }
 
   async function look() {
@@ -110,8 +118,10 @@ export function setupMusic({ $, el, load, store }) {
     if (Date.now() < waitUntil) return later(waitUntil - Date.now());
     try {
       const s = await api('/me/player');
+      if (!auth) return;
       playing = s?.item ? { on: s.is_playing, title: s.item.name, by: s.item.artists?.map(a => a.name).join(', ') || s.item.show?.name || '', uri: s.item.uri } : null;
     } catch { /* keep the last known song */ }
+    if (!auth) return;
     drawBar();
     later(playing?.on ? 5000 : 20000);
   }
@@ -185,6 +195,7 @@ export function setupMusic({ $, el, load, store }) {
   async function loadPlaylists() {
     try {
       const { items = [] } = await api('/me/playlists?limit=50') || {};
+      if (!auth) return;
       $('listsHead').hidden = !items.length;
       $('playlists').replaceChildren(...items.filter(Boolean).map(p => {
         const n = (p.items ?? p.tracks)?.total;
@@ -200,6 +211,7 @@ export function setupMusic({ $, el, load, store }) {
     notice();
     try {
       const r = await api('/search?' + new URLSearchParams({ q, type: 'track', limit: 10 }));
+      if (!auth) return;
       const songs = (r?.tracks?.items || []).filter(Boolean);
       // Playing one queues the rest of the results after it, so the music keeps going.
       $('results').replaceChildren(...songs.map((t, i) => line(t.name, t.artists.map(a => a.name).join(', '), t.uri, { uris: songs.slice(i).map(x => x.uri) })));
@@ -208,8 +220,9 @@ export function setupMusic({ $, el, load, store }) {
   };
 
   function openSheet() {
-    notice(); draw();
-    $('musicsheet').showModal();
+    notice(news); news = '';
+    draw();
+    if (!$('musicsheet').open) $('musicsheet').showModal();
     if (auth) loadPlaylists();
   }
 

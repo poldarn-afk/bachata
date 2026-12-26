@@ -20,7 +20,7 @@ const STARTER = [
 ].map(([name, from, sec], i) => ({ id: 'd' + i, name, from, sec }));
 
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
-const store = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { console.warn('Could not save', key, e.name); } };
 
 // A practice day turns over at 4 in the morning, so a late session still counts as one day.
 const today = () => { const d = new Date(Date.now() - 4 * 36e5); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
@@ -28,7 +28,7 @@ const today = () => { const d = new Date(Date.now() - 4 * 36e5); return `${d.get
 let drills = load('drills', STARTER);
 let day = load('day', null);
 let editing = false;
-let practices = load('history', []);           // every finished practice, oldest first: { id, day, at, drills: [{ name, from }] }
+let practices = load('history', []);           // every finished practice, oldest first: { id, day, at, drills: [{ id, name, from }] }
 
 const isDone = id => day.done.includes(id);
 const current = () => drills.find(d => d.id === day.now);
@@ -45,9 +45,12 @@ function save() { store('drills', drills); store('day', day); }
 
 function record(at = Date.now()) {
   if (!drills.length || !drills.every(d => isDone(d.id))) return;
-  const done = drills.map(({ name, from }) => ({ name, from }));
+  const done = drills.map(({ id, name, from }) => ({ id, name, from }));
   const entry = practices.find(h => h.id === day.saved);
-  if (entry) entry.drills = done;
+  if (entry) for (const d of done) {           // add or rename, but keep drills that have left the list since
+    const old = entry.drills.find(x => x.id ? x.id === d.id : x.name === d.name);
+    old ? Object.assign(old, d) : entry.drills.push(d);
+  }
   else if (!day.saved) {
     day.saved = 'h' + Date.now().toString(36);
     practices.push({ id: day.saved, day: day.date, at, drills: done });
@@ -84,6 +87,11 @@ function tick() {
   if (timeUp() && !rang) { rang = true; chime(); $('say').textContent = 'Time is up'; render(); }
 }
 setInterval(() => { if (day.timer?.ends && !document.hidden) tick(); }, 100);
+setInterval(() => {
+  if (document.hidden) return;
+  if (day.date !== today() && !running()) { newDay(); render(); }   // left open past the turn of the day
+  if (lock) keepAwake();
+}, 1000);
 
 let audio;
 function wakeAudio() {
@@ -106,13 +114,18 @@ function chime() {
   });
 }
 
-let lock;
+// The screen stays on while the timer runs, and for five minutes after. Only one lock is ever asked for.
+let lock = null, asking = false;
 async function keepAwake() {
-  const want = (running() || timeUp()) && !document.hidden;
-  try {
-    if (want && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen');
-    if (!want && lock) { lock.release(); lock = null; }
-  } catch { /* low power mode can refuse this */ }
+  const want = () => !document.hidden && (running() || (timeUp() && Date.now() - day.timer.ends < 5 * 60e3));
+  if (asking) return;                          // the call that is waiting checks again when it gets its answer
+  if (lock?.released) lock = null;
+  if (want() && !lock) {
+    asking = true;
+    try { lock = await navigator.wakeLock?.request('screen') ?? null; } catch { /* low power mode can refuse this */ }
+    asking = false;
+  }
+  if (lock && !want()) { lock.release(); lock = null; }
 }
 
 /* ---------- actions ---------- */
@@ -127,12 +140,16 @@ function finish(id) {
 
 $('go').onclick = () => {
   wakeAudio();
+  $('say').textContent = '';
   if (!current()) { day.done = []; day.saved = null; choose(drills[0]?.id ?? null); }      // start the list again
   else if (running()) day.timer = { left: left() };                      // pause
   else { day.timer = { ends: Date.now() + (timeUp() ? full() : left()) }; rang = false; }
   render();
 };
+let lastDone = 0;
 $('done').onclick = () => {
+  if (performance.now() - lastDone < 450) return;    // a double tap must not tick off the next drill too
+  lastDone = performance.now();
   finish(day.now);
   $('say').textContent = current() ? `Done. Next: ${current().name}` : 'All done';
   render();
@@ -153,7 +170,7 @@ function garland() {
   const r = Math.min(4.8, W / drills.length / 3);
   $('garland').innerHTML = `<radialGradient id="halo"><stop offset=".2" stop-color="#ffcd78" stop-opacity=".75"/><stop offset="1" stop-color="#ffcd78" stop-opacity="0"/></radialGradient><path d="${wire}"/>` + drills.map((d, i) => {
     const x = (i + .5) / drills.length * W, y = hang(x) + 3 + r;
-    return `<g class="${isDone(d.id) ? 'lit' : d.id === day.now ? 'next' : ''}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle class="halo" r="${r * 3.4}"/><path d="M0 ${-r - 3}V${-r}"/><circle class="bulb" r="${r}"/></g>`;
+    return `<g class="${isDone(d.id) ? 'lit' : d.id === day.now ? 'next' : ''}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle class="halo" fill="url(#halo)" r="${r * 3.4}"/><path d="M0 ${-r - 3}V${-r}"/><circle class="bulb" r="${r}"/></g>`;
   }).join('');
 }
 
@@ -176,6 +193,7 @@ function render() {
   $('edit').textContent = editing ? 'Finish editing' : 'Edit';
   $('edit').setAttribute('aria-pressed', editing);
 
+  const had = document.activeElement?.closest('#drills .row'), part = had && document.activeElement.className;
   $('drills').replaceChildren(...drills.map(d => {
     const check = el('button', 'check', el('span'));
     check.firstChild.innerHTML = TICK;
@@ -201,8 +219,10 @@ function render() {
     };
     const row = el('li', 'row' + (isDone(d.id) ? ' is-done' : '') + (d.id === day.now ? ' is-now' : ''), check, pick);
     if (d.id === day.now) row.setAttribute('aria-current', 'step');
+    row.dataset.id = d.id;
     return row;
   }));
+  if (had) $('drills').querySelector(`[data-id="${had.dataset.id}"] .${part}`)?.focus({ preventScroll: true });
   tick();
   save();
   keepAwake();
@@ -221,7 +241,7 @@ function openDrill(d) {
   $('del').textContent = 'Delete';
   showSteps();
   $('drillsheet').showModal();
-  if (d) $('drilltitle').focus?.();
+  if (d) $('drilltitle').focus();               // no keyboard until a field is tapped
 }
 function showSteps() {
   $('f-time').textContent = fmt(form.sec);
@@ -266,13 +286,18 @@ $('drillform').onsubmit = e => {
 };
 
 for (const sheet of document.querySelectorAll('dialog')) {
-  sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-close]')) sheet.close(); });
+  sheet.addEventListener('click', e => {
+    const r = sheet.getBoundingClientRect();
+    const outside = e.target === sheet && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right);
+    if (outside || e.target.closest('[data-close]')) sheet.close();
+  });
 }
 
 /* ---------- background photo ---------- */
 
 function showPhoto() {
-  const url = localStorage.getItem('photo');
+  let url = null;
+  try { url = localStorage.getItem('photo'); } catch { /* storage is switched off */ }
   root.classList.toggle('has-photo', !!url);
   document.querySelector('.photo').style.backgroundImage = url ? `url(${url})` : '';
   $('nophoto').hidden = !url;
@@ -299,6 +324,9 @@ $('photo').onchange = async e => {
 $('nophoto').onclick = () => { localStorage.removeItem('photo'); showPhoto(); };
 
 /* ---------- start ---------- */
+
+// After a restart or a phone call, sound needs a new tap before it may play.
+document.addEventListener('click', () => { if (running()) wakeAudio(); });
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
